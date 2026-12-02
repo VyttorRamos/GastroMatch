@@ -1,4 +1,4 @@
-export default function Footer() {
+export default function Footer({ onOpenPrivacy, onManageData }) {
   return (
     <footer className="footer">
       <div className="container footer-grid">
@@ -23,9 +23,25 @@ export default function Footer() {
         </div>
 
         <div>
-          <h4>Legal</h4>
-          <a href="/">Privacidade</a>
-          <a href="/">Termos de uso</a>
+          <h4>Legal & Privacidade</h4>
+          <a
+            href="#privacidade"
+            onClick={(e) => {
+              e.preventDefault();
+              onOpenPrivacy && onOpenPrivacy();
+            }}
+          >
+            Política de Privacidade (LGPD)
+          </a>
+          <a
+            href="#meus-dados"
+            onClick={(e) => {
+              e.preventDefault();
+              onManageData();
+            }}
+          >
+            Gerenciamento de Dados e Exclusão de Conta
+          </a>
         </div>
       </div>
 

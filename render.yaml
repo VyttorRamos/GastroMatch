@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: gastromatch
+    runtime: node
+    plan: free
+    rootDir: Gastro-Match-Web
+    buildCommand: >-
+      npm ci --prefix gastromatch-frontend --include=dev &&
+      VITE_API_URL=/api npm run build --prefix gastromatch-frontend &&
+      npm ci --prefix gastromatch-backend --include=dev &&
+      npm run prisma:generate --prefix gastromatch-backend
+    startCommand: cd gastromatch-backend && npx --no-install prisma migrate deploy && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: SERVE_FRONTEND
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gastromatch-db
+          property: connectionString
+      - key: DIRECT_URL
+        fromDatabase:
+          name: gastromatch-db
+          property: connectionString
+
+databases:
+  - name: gastromatch-db
+    plan: free

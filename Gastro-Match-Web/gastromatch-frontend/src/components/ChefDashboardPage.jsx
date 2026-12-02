@@ -55,6 +55,18 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
   const [docErrorMsg, setDocErrorMsg] = useState("");
 
   useEffect(() => {
+    if (!feedbackMsg && !errorMsg && !docSuccessMsg && !docErrorMsg && !loginError) return;
+    const timer = setTimeout(() => {
+      setFeedbackMsg("");
+      setErrorMsg("");
+      setDocSuccessMsg("");
+      setDocErrorMsg("");
+      setLoginError("");
+    }, 2800);
+    return () => clearTimeout(timer);
+  }, [feedbackMsg, errorMsg, docSuccessMsg, docErrorMsg, loginError]);
+
+  useEffect(() => {
     if (isLoggedChef) {
       const app = user?.email ? getLocalChefAppByEmail(user.email) : null;
       setDocUploadForm((prev) => ({

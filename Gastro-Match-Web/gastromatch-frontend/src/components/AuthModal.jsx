@@ -3,9 +3,9 @@ import Icon from "./Icon";
 import { useAuth } from "../services/AuthContext";
 import { formatCnpj, isValidCnpj, generateValidCnpj, isValidEmail } from "../utils/validators";
 
-export default function AuthModal({ onClose, onLoginSuccess }) {
+export default function AuthModal({ onClose, onLoginSuccess, onOpenPrivacy, initialMode = "login" }) {
   const { login, register } = useAuth();
-  const [mode, setMode] = useState("login");
+  const [mode, setMode] = useState(initialMode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -49,7 +49,7 @@ export default function AuthModal({ onClose, onLoginSuccess }) {
     try {
       let loggedUser;
       if (mode === "login") {
-        loggedUser = await login(emailTrimmed, password, role);
+        loggedUser = await login(emailTrimmed, password);
       } else {
         const registerRole = role === "ADMIN" ? "USER" : role;
         loggedUser = await register(name, emailTrimmed, password, registerRole, {
@@ -79,7 +79,7 @@ export default function AuthModal({ onClose, onLoginSuccess }) {
         <h2>{mode === "login" ? "Entrar na sua conta" : "Criar sua conta"}</h2>
         <p className="auth-subtitle">
           {mode === "login"
-            ? "Escolha seu perfil de acesso para entrar na plataforma."
+            ? "Informe seu e-mail e senha para entrar na plataforma."
             : "Comece a explorar o GastroMatch."}
         </p>
 
@@ -103,20 +103,17 @@ export default function AuthModal({ onClose, onLoginSuccess }) {
         )}
 
         <form onSubmit={handleSubmit}>
-          <label>
-            {mode === "login" ? "Tipo de acesso" : "Tipo de conta"}
-            <select value={role} onChange={(e) => handleRoleChange(e.target.value)}>
-              <option value="USER">Cliente / Usuário</option>
-              <option value="CHEF">
-                {mode === "register"
-                  ? "Chef / Restaurante (Requer aprovação do Admin)"
-                  : "Chef / Restaurante"}
-              </option>
-              {mode === "login" && (
-                <option value="ADMIN">Administrador</option>
-              )}
-            </select>
-          </label>
+          {mode === "register" && (
+            <label>
+              Tipo de conta
+              <select value={role} onChange={(e) => handleRoleChange(e.target.value)}>
+                <option value="USER">Cliente / Usuário</option>
+                <option value="CHEF">
+                  Chef / Restaurante (Requer aprovação do Admin)
+                </option>
+              </select>
+            </label>
+          )}
 
           {mode === "register" && (
             <label>
@@ -195,7 +192,7 @@ export default function AuthModal({ onClose, onLoginSuccess }) {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder={role === "ADMIN" ? "admin@gastromatch.com" : "seuemail@exemplo.com"}
+              placeholder="seuemail@exemplo.com"
               required
             />
             {emailTrimmed.length > 0 && (
@@ -226,39 +223,37 @@ export default function AuthModal({ onClose, onLoginSuccess }) {
             />
           </label>
 
+          {mode === "register" && (
+            <p className="auth-legal-notice" style={{ fontSize: "11px", color: "#8a7b72", marginTop: "4px", marginBottom: "12px", lineHeight: "1.4" }}>
+              Ao se cadastrar, você concorda com os Termos de Uso e a{" "}
+              <a href="#privacidade" onClick={(event) => { event.preventDefault(); onOpenPrivacy(); }}>Política de Privacidade (LGPD)</a> do GastroMatch. Seus dados estão seguros e você pode solicitar sua exclusão a qualquer momento.
+            </p>
+          )}
+
           <button className="button button-orange auth-submit" disabled={sending}>
             {sending
               ? "Aguarde..."
               : mode === "login"
-              ? role === "ADMIN"
-                ? "Entrar como Administrador"
-                : role === "CHEF"
-                ? "Entrar como Chef"
-                : "Entrar"
+              ? "Entrar"
               : role === "CHEF"
               ? "Enviar Cadastro para Aprovação do Admin"
               : "Criar conta"}
           </button>
         </form>
 
-        {role !== "ADMIN" && (
-          <button
-            className="auth-switch"
-            onClick={() => {
-              const nextMode = mode === "login" ? "register" : "login";
-              setMode(nextMode);
-              if (nextMode === "register" && role === "ADMIN") {
-                setRole("USER");
-              }
-              setError("");
-              setPendingChefNotice("");
-            }}
-          >
-            {mode === "login"
-              ? "Ainda não tenho uma conta (Criar conta)"
-              : "Já tenho uma conta (Fazer login)"}
-          </button>
-        )}
+        <button
+          className="auth-switch"
+          onClick={() => {
+            const nextMode = mode === "login" ? "register" : "login";
+            setMode(nextMode);
+            setError("");
+            setPendingChefNotice("");
+          }}
+        >
+          {mode === "login"
+            ? "Ainda não tenho uma conta (Criar conta)"
+            : "Já tenho uma conta (Fazer login)"}
+        </button>
       </div>
     </div>
   );

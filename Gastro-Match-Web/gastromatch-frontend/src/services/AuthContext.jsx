@@ -86,10 +86,10 @@ export function AuthProvider({ children }) {
   function showAlert(text, type = "success") {
     if (!text) return;
     const id = Date.now() + Math.random();
-    setAlerts((prev) => [...prev.slice(-3), { id, text, type }]);
+    setAlerts((prev) => [...prev.slice(-2), { id, text, type }]);
     setTimeout(() => {
       setAlerts((prev) => prev.filter((item) => item.id !== id));
-    }, 3800);
+    }, 2600);
   }
 
   function dismissAlert(id) {
@@ -397,6 +397,15 @@ export function AuthProvider({ children }) {
     showAlert("Você saiu da sua conta com segurança.", "info");
   }
 
+  async function deleteAccount() {
+    await api.deleteAccount();
+    localStorage.removeItem("gastromatch_token");
+    localStorage.removeItem("gastromatch_user");
+    localStorage.removeItem("gastromatch_favorites");
+    setUser(null);
+    showAlert("A exclusão da sua conta foi confirmada.", "info");
+  }
+
   return (
     <AuthContext.Provider
       value={{
@@ -407,6 +416,7 @@ export function AuthProvider({ children }) {
         register,
         logout,
         updateProfile,
+        deleteAccount,
         showAlert
       }}
     >

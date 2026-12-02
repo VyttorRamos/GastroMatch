@@ -21,6 +21,15 @@ export default function AdminDashboardPage({ onBackToStore, onChefStatusUpdated 
   const [commentDrafts, setCommentDrafts] = useState({});
 
   useEffect(() => {
+    if (!feedbackMsg && !loginError) return;
+    const timer = setTimeout(() => {
+      setFeedbackMsg("");
+      setLoginError("");
+    }, 2800);
+    return () => clearTimeout(timer);
+  }, [feedbackMsg, loginError]);
+
+  useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (isAdmin) {
       loadApplications();

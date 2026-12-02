@@ -8064,6 +8064,8 @@ body {
 }
 
 .global-alert-banner {
+  position: relative;
+  overflow: hidden;
   pointer-events: auto;
   display: flex;
   align-items: center;
@@ -8073,10 +8075,24 @@ body {
   background: #fffdf9;
   border: 1px solid #ece4ce;
   box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16);
-  animation: alertSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: alertSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards,
+    alertFadeOut 0.3s ease 2.3s forwards;
   font-size: 13.5px;
   font-weight: 700;
   color: #1e293b;
+}
+
+.global-alert-banner::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  width: 100%;
+  background: currentColor;
+  opacity: 0.28;
+  transform-origin: left;
+  animation: alertProgressShrink 2.5s linear forwards;
 }
 
 .global-alert-banner.type-success {
@@ -8157,4 +8173,294 @@ body {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+@keyframes alertFadeOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+    pointer-events: none;
+  }
+}
+
+@keyframes alertProgressShrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* ==========================================================================
+   MODAL DE POLÍTICA DE PRIVACIDADE E GERENCIAMENTO DE DADOS (LGPD)
+   ========================================================================== */
+.privacy-modal-content {
+  max-width: 680px;
+  width: 92%;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--bg-card, #ffffff);
+}
+
+.privacy-header {
+  padding: 24px 28px 16px;
+  border-bottom: 1px solid var(--border-color, #f0e6dc);
+  background: linear-gradient(180deg, #fffaf6 0%, #ffffff 100%);
+}
+
+.privacy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(188, 25, 9, 0.08);
+  color: var(--primary, #bc1909);
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+}
+
+.privacy-header h2 {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text-main, #241913);
+  margin: 0 0 6px;
+}
+
+.privacy-subtitle {
+  font-size: 14px;
+  color: var(--text-muted, #73645b);
+  margin: 0 0 6px;
+}
+
+.privacy-updated {
+  font-size: 11px;
+  color: #9c8e84;
+}
+
+.privacy-body {
+  padding: 24px 28px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-main, #332720);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.privacy-section h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--primary, #bc1909);
+  margin: 0 0 8px;
+}
+
+.privacy-section p {
+  margin: 0 0 8px;
+}
+
+.privacy-section ul,
+.privacy-section ol {
+  padding-left: 20px;
+  margin: 6px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.privacy-highlight-box {
+  background: #fff8f5;
+  border: 1px solid rgba(188, 25, 9, 0.18);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.privacy-link {
+  color: var(--primary, #bc1909);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.privacy-footer {
+  padding: 14px 28px;
+  border-top: 1px solid var(--border-color, #f0e6dc);
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  background: #fffdf9;
+}
+
+.privacy-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.privacy-action-secondary {
+  color: #59453a;
+  background: #f4ece5;
+}
+
+.privacy-action-secondary:hover {
+  background: #ebded3;
+}
+
+.privacy-action-primary {
+  color: #fff;
+  background: var(--red);
+}
+
+.privacy-action-primary:hover {
+  background: #9a1508;
+}
+
+.privacy-action:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 3px;
+}
+
+@media (max-width: 440px) {
+  .privacy-footer { padding: 12px 16px; }
+  .privacy-action-primary { flex: 1; }
+}
+
+/* ==========================================================================
+   ABA DE PRIVACIDADE E EXCLUSÃO DE DADOS NO PERFIL DO USUÁRIO
+   ========================================================================== */
+.privacy-profile-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.privacy-summary-card {
+  background: #fffbf8;
+  border: 1px solid #ebd8cb;
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.privacy-summary-card h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-main, #241913);
+}
+
+.privacy-summary-card p {
+  font-size: 13px;
+  color: var(--text-muted, #6d5f57);
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+
+.privacy-data-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.privacy-data-chip {
+  background: #ffffff;
+  border: 1px solid #e5dad2;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #40342d;
+}
+
+.privacy-danger-zone {
+  border: 1.5px dashed #fca5a5;
+  background: #fef2f2;
+  border-radius: 12px;
+  padding: 18px;
+}
+
+.privacy-danger-zone h4 {
+  color: #b91c1c;
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.privacy-danger-zone p {
+  color: #7f1d1d;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0 0 14px;
+}
+
+.btn-delete-account {
+  background: #dc2626;
+  color: #ffffff;
+  border: none;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-delete-account:hover {
+  background: #b91c1c;
+  transform: translateY(-1px);
+}
+
+.delete-confirmation-box {
+  margin-top: 14px;
+  padding: 14px;
+  background: #ffffff;
+  border-radius: 8px;
+  border: 1px solid #fecaca;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.delete-confirmation-box p {
+  color: #991b1b;
+  font-weight: 600;
+  font-size: 12px;
+  margin: 0;
+}
+
+.delete-confirmation-actions {
+  display: flex;
+  gap: 8px;
 }

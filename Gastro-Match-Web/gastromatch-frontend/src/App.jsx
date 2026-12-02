@@ -17,6 +17,7 @@ import CustomerOrdersModal from "./components/CustomerOrdersModal";
 import PurchasedRecipesModal from "./components/PurchasedRecipesModal";
 import RecipeLocationModal, { resolveChefLocation } from "./components/RecipeLocationModal";
 import UserProfileModal from "./components/UserProfileModal";
+import PrivacyPolicyModal from "./components/PrivacyPolicyModal";
 import UserDashboardBanner from "./components/UserDashboardBanner";
 import FavoritesModal from "./components/FavoritesModal";
 import { AuthProvider, useAuth } from "./services/AuthContext";
@@ -31,12 +32,52 @@ function GastroMatchApp() {
   const [sortBy, setSortBy] = useState("relevancia");
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState(() =>
+    new URLSearchParams(window.location.search).get("auth") === "register" ? "register" : null
+  );
+
+  function closeAuth() {
+    setAuthMode(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("auth") === "register") {
+      url.searchParams.delete("auth");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }
   const [ordersModalOpen, setOrdersModalOpen] = useState(false);
   const [purchasedModalOpen, setPurchasedModalOpen] = useState(false);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [locationTarget, setLocationTarget] = useState(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(() =>
+    ["#privacidade", "#meus-dados"].includes(window.location.hash)
+  );
+  const [profileTab, setProfileTab] = useState("dados");
+  const [manageDataAfterLogin, setManageDataAfterLogin] = useState(false);
+
+  function openProfile(tab = "dados") {
+    setProfileTab(tab);
+    setProfileModalOpen(true);
+  }
+
+  function openDataManagement() {
+    closePrivacy();
+    if (user) {
+      openProfile("privacidade");
+    } else {
+      setManageDataAfterLogin(true);
+      setAuthMode("login");
+    }
+  }
+
+  function closePrivacy() {
+    setPrivacyModalOpen(false);
+    if (["#privacidade", "#meus-dados"].includes(window.location.hash)) {
+      const url = new URL(window.location.href);
+      url.hash = "";
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }
   const [favoritesModalOpen, setFavoritesModalOpen] = useState(false);
   const [currentView, setCurrentView] = useState("store"); // "store" | "chef" | "admin"
   const [selectedChef, setSelectedChef] = useState(null);
@@ -46,6 +87,7 @@ function GastroMatchApp() {
   const [cartItems, setCartItems] = useState([]);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentTotal, setPaymentTotal] = useState(0);
+  const [checkoutItems, setCheckoutItems] = useState([]);
   const [toastMessage, setToastMessage] = useState("");
   const [userOrders, setUserOrders] = useState([]);
 
@@ -138,6 +180,17 @@ function GastroMatchApp() {
       });
   }, [user]);
 
+  useEffect(() => {
+    if (!user) return;
+    const url = new URL(window.location.href);
+    const checkoutOrder = url.searchParams.get("checkout");
+    if (!checkoutOrder || !/^\d+$/.test(checkoutOrder)) return;
+
+    url.searchParams.delete("checkout");
+    window.history.replaceState(window.history.state, "", url);
+    setOrdersModalOpen(true);
+  }, [user]);
+
   const purchasedRecipes = useMemo(() => {
     if (!user) return [];
     const paidOrders = userOrders.filter(
@@ -200,7 +253,7 @@ function GastroMatchApp() {
 
   const handleAddToCart = (item) => {
     if (!user) {
-      setAuthOpen(true);
+      setAuthMode("login");
       showAlert && showAlert("Faça login na sua conta para comprar receitas!", "warning");
       return;
     }
@@ -214,7 +267,7 @@ function GastroMatchApp() {
 
   const handleBuyNow = (item) => {
     if (!user) {
-      setAuthOpen(true);
+      setAuthMode("login");
       showAlert &&
         showAlert(
           "Faça login na sua conta para comprar e liberar a receita!",
@@ -223,7 +276,7 @@ function GastroMatchApp() {
       return;
     }
     const price = item.totalPrice || Number(item.recipe?.price || item.price || 29.9);
-    setCartItems([item]);
+    setCheckoutItems([item]);
     setPaymentTotal(price);
     setPaymentModalOpen(true);
     showAlert &&
@@ -238,47 +291,19 @@ function GastroMatchApp() {
     showAlert && showAlert("Item removido da sacola.", "info");
   };
 
-  const recordPaidOrder = (completedOrder) => {
+  const recordOrder = (order) => {
     if (!user) return;
-    const normalizedItems =
-      completedOrder?.cartItems?.length > 0
-        ? completedOrder.cartItems.map((ci) => ({
-            recipeId: ci.recipe?.id || ci.id,
-            recipe: ci.recipe || ci,
-            quantity: 1,
-            unitPrice: ci.totalPrice || Number(ci.recipe?.price || ci.price || 29.9),
-            includeKit: Boolean(ci.includeKit)
-          }))
-        : completedOrder?.items || [];
-
-    const newOrder = {
-      id: completedOrder?.id || Math.floor(1000 + Math.random() * 9000),
-      status: "PAID",
-      total: completedOrder?.total || paymentTotal,
-      createdAt: completedOrder?.createdAt || new Date().toISOString(),
-      items: normalizedItems
-    };
-
-    setUserOrders((prev) => {
-      const filtered = prev.filter((o) => o.id !== newOrder.id);
-      return [newOrder, ...filtered];
-    });
-
-    api.orders()
-      .then((apiList) => {
-        if (Array.isArray(apiList)) setUserOrders(apiList);
-      })
-      .catch(() => {});
+    setUserOrders((prev) => [order, ...prev.filter((entry) => entry.id !== order.id)]);
   };
 
-  const handlePaymentCompleted = (completedOrder) => {
-    recordPaidOrder(completedOrder);
-    setCartItems([]);
-    showAlert &&
-      showAlert(
-        "Pagamento confirmado! Receita liberada em Minhas Receitas Compradas.",
-        "success"
-      );
+  const recordCheckoutOrder = (order) => {
+    recordOrder(order);
+    setCartItems((prev) => prev.filter((item) => !checkoutItems.includes(item)));
+  };
+
+  const handlePaymentCompleted = (order) => {
+    recordCheckoutOrder(order);
+    showAlert?.("Pagamento simulado confirmado! Receita liberada em Minhas Receitas Compradas.", "success");
   };
 
   const filteredRecipes = useMemo(() => {
@@ -387,7 +412,7 @@ function GastroMatchApp() {
         setSearch={setSearch}
         menuOpen={menuOpen}
         setMenuOpen={setMenuOpen}
-        onAuth={() => setAuthOpen(true)}
+        onAuth={() => setAuthMode("login")}
         cartCount={cartItems.length}
         onOpenCart={() => setCartOpen(true)}
         onOpenChefDashboard={() => setCurrentView("chef")}
@@ -398,7 +423,7 @@ function GastroMatchApp() {
           setLocationTarget(null);
           setLocationModalOpen(true);
         }}
-        onOpenProfile={() => setProfileModalOpen(true)}
+        onOpenProfile={() => openProfile()}
         onOpenFavorites={() => setFavoritesModalOpen(true)}
         onFilterFavorites={() => {
           setSelectedRecipe(null);
@@ -427,7 +452,7 @@ function GastroMatchApp() {
             onAddToCart={handleAddToCart}
             onBuyNow={handleBuyNow}
             onRequireAuth={() => {
-              setAuthOpen(true);
+              setAuthMode("login");
               setToastMessage("Entre na sua conta para comprar e desbloquear a receita!");
               setTimeout(() => setToastMessage(""), 3500);
             }}
@@ -471,7 +496,7 @@ function GastroMatchApp() {
 
         {user && (
           <UserDashboardBanner
-            onOpenProfile={() => setProfileModalOpen(true)}
+            onOpenProfile={() => openProfile()}
             onOpenOrders={() => setOrdersModalOpen(true)}
             onOpenPurchasedRecipes={() => setPurchasedModalOpen(true)}
             onOpenRecipeLocation={() => {
@@ -684,7 +709,7 @@ function GastroMatchApp() {
                 <h2>Pronto para viver essa experiência?</h2>
                 <p>Crie sua conta e descubra uma nova forma de viver a gastronomia.</p>
               </div>
-              <button className="button button-orange" onClick={() => setAuthOpen(true)}>
+              <button className="button button-orange" onClick={() => setAuthMode("register")}>
                 Criar conta gratuitamente <Icon name="arrow" size={18} />
               </button>
             </div>
@@ -693,12 +718,22 @@ function GastroMatchApp() {
       </main>
       )}
 
-      <Footer />
+      <Footer onOpenPrivacy={() => setPrivacyModalOpen(true)} onManageData={openDataManagement} />
 
-      {authOpen && (
+      {authMode && (
         <AuthModal
-          onClose={() => setAuthOpen(false)}
+          key={authMode}
+          initialMode={authMode}
+          onClose={() => {
+            closeAuth();
+            setManageDataAfterLogin(false);
+          }}
+          onOpenPrivacy={() => setPrivacyModalOpen(true)}
           onLoginSuccess={(loggedUser) => {
+            if (manageDataAfterLogin) {
+              openProfile("privacidade");
+              return;
+            }
             if (loggedUser?.role === "ADMIN") {
               setCurrentView("admin");
             } else if (loggedUser?.role === "CHEF" || loggedUser?.chef) {
@@ -707,8 +742,20 @@ function GastroMatchApp() {
           }}
         />
       )}
-      {profileModalOpen && (
-        <UserProfileModal onClose={() => setProfileModalOpen(false)} />
+      {profileModalOpen && user && (
+        <UserProfileModal
+          key={profileTab}
+          initialTab={profileTab}
+          onClose={() => setProfileModalOpen(false)}
+          onOpenPrivacy={() => setPrivacyModalOpen(true)}
+        />
+      )}
+      {privacyModalOpen && (
+        <PrivacyPolicyModal
+          isOpen={privacyModalOpen}
+          onClose={closePrivacy}
+          onManageData={openDataManagement}
+        />
       )}
       {ordersModalOpen && (
         <CustomerOrdersModal
@@ -719,11 +766,7 @@ function GastroMatchApp() {
             setLocationTarget(entry);
             setLocationModalOpen(true);
           }}
-          onOrderPaid={(updatedOrd) => {
-            setUserOrders((prev) =>
-              prev.map((o) => (o.id === updatedOrd.id ? { ...o, ...updatedOrd, status: "PAID" } : o))
-            );
-          }}
+          onOrderPaid={recordOrder}
         />
       )}
       {purchasedModalOpen && (
@@ -780,20 +823,22 @@ function GastroMatchApp() {
         onOpenPaymentModal={(total) => {
           if (!user) {
             setCartOpen(false);
-            setAuthOpen(true);
+            setAuthMode("login");
             showAlert &&
               showAlert("Faça login para finalizar a compra da receita!", "warning");
             return;
           }
+          setCheckoutItems(cartItems);
           setPaymentTotal(total);
           setPaymentModalOpen(true);
         }}
       />
       {paymentModalOpen && (
         <PaymentModal
-          cartItems={cartItems}
+          cartItems={checkoutItems}
           totalAmount={paymentTotal}
           onClose={() => setPaymentModalOpen(false)}
+          onOrderPending={recordCheckoutOrder}
           onPaymentSuccess={handlePaymentCompleted}
           onOpenPurchasedRecipes={() => setPurchasedModalOpen(true)}
           onOpenRecipeLocation={() => {

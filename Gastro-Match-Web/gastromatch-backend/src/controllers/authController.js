@@ -220,4 +220,110 @@ async function updateProfile(req, res) {
   }
 }
 
-module.exports = { register, login, me, updateProfile };
+async function deleteAccount(req, res) {
+  try {
+    const userId = req.user.id;
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        recipes: {
+          include: {
+            orderItems: true
+          }
+        },
+        orders: true,
+        reviews: true,
+        favorites: true,
+        profile: true,
+        chef: {
+          include: { documents: true }
+        }
+      }
+    });
+
+    if (!user) {
+      return res.status(404).json({ message: "Usuário não encontrado." });
+    }
+
+    // Verifica se há receitas do usuário que foram pedidas por clientes (restrição contábil/histórica)
+    const hasOrderedRecipes = (user.recipes || []).some(
+      (r) => r.orderItems && r.orderItems.length > 0
+    );
+
+    if (hasOrderedRecipes) {
+      // Conforme LGPD Art. 16, dados de transação são retidos por exigência legal/fiscal,
+      // mas todos os dados de identificação pessoal do usuário são expurgados e anonimizados.
+      await prisma.$transaction(async (tx) => {
+        if (user.profile) {
+          await tx.profile.delete({ where: { userId } });
+        }
+        if (user.chef) {
+          await tx.chefDocument.deleteMany({ where: { chefId: user.chef.id } });
+          await tx.chef.update({
+            where: { id: user.chef.id },
+            data: {
+              displayName: "Chef Anonimizado",
+              description: "Conta desativada e dados pessoais expurgados a pedido do titular (LGPD).",
+              restaurant: "Restaurante Desativado",
+              cnpj: null,
+              status: "REJECTED"
+            }
+          });
+        }
+        // Despublica receitas para não aparecerem mais no catálogo
+        await tx.recipe.updateMany({
+          where: { authorId: userId },
+          data: { isPublished: false }
+        });
+        // Remove favoritos e avaliações pessoais
+        await tx.favorite.deleteMany({ where: { userId } });
+        await tx.review.deleteMany({ where: { userId } });
+
+        // Anonimiza dados sensíveis do usuário
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            name: "Usuário Anonimizado",
+            email: `anonimizado_${userId}_${Date.now()}@excluido.gastromatch.com`,
+            avatarUrl: null,
+            passwordHash: "DELETED"
+          }
+        });
+      });
+    } else {
+      // Exclusão definitiva de todos os registros do usuário
+      await prisma.$transaction(async (tx) => {
+        await tx.favorite.deleteMany({ where: { userId } });
+        await tx.review.deleteMany({ where: { userId } });
+        if (user.orders && user.orders.length > 0) {
+          for (const order of user.orders) {
+            await tx.orderItem.deleteMany({ where: { orderId: order.id } });
+          }
+          await tx.order.deleteMany({ where: { userId } });
+        }
+        if (user.chef) {
+          await tx.chefDocument.deleteMany({ where: { chefId: user.chef.id } });
+          await tx.recipeIngredient.deleteMany({
+            where: { recipe: { authorId: userId } }
+          });
+          await tx.recipe.deleteMany({ where: { authorId: userId } });
+          await tx.chef.delete({ where: { userId } });
+        }
+        if (user.profile) {
+          await tx.profile.delete({ where: { userId } });
+        }
+        await tx.user.delete({ where: { id: userId } });
+      });
+    }
+
+    return res.json({
+      message: "Conta e dados pessoais excluídos com sucesso em conformidade com a LGPD."
+    });
+  } catch (error) {
+    console.error("Erro ao excluir conta:", error);
+    return res.status(500).json({ message: "Erro ao processar exclusão de dados da conta." });
+  }
+}
+
+module.exports = { register, login, me, updateProfile, deleteAccount };

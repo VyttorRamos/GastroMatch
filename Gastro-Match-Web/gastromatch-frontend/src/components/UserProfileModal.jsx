@@ -12,9 +12,9 @@ const DIETARY_OPTIONS = [
   "Fit / Saudável"
 ];
 
-export default function UserProfileModal({ onClose }) {
-  const { user, updateProfile, showAlert } = useAuth();
-  const [activeTab, setActiveTab] = useState("dados"); // dados, endereco, preferencias, seguranca
+export default function UserProfileModal({ onClose, onOpenPrivacy, initialTab = "dados" }) {
+  const { user, updateProfile, deleteAccount, showAlert } = useAuth();
+  const [activeTab, setActiveTab] = useState(initialTab);
 
   // Form states
   const [name, setName] = useState("");
@@ -43,7 +43,29 @@ export default function UserProfileModal({ onClose }) {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ type: "", text: "" });
   const [searchingCep, setSearchingCep] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const fileInputRef = useRef(null);
+
+  const handleDeleteAccount = async () => {
+    setDeleting(true);
+    try {
+      await deleteAccount();
+      onClose();
+    } catch (err) {
+      setMessage({ type: "error", text: err.message || "Erro ao excluir conta." });
+      showAlert && showAlert(err.message || "Erro ao excluir conta.", "error");
+      setDeleting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!message.text) return;
+    const timer = setTimeout(() => {
+      setMessage({ type: "", text: "" });
+    }, 2600);
+    return () => clearTimeout(timer);
+  }, [message]);
 
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
@@ -312,6 +334,13 @@ export default function UserProfileModal({ onClose }) {
             onClick={() => setActiveTab("seguranca")}
           >
             <Icon name="shieldCheck" size={15} /> Segurança
+          </button>
+          <button
+            type="button"
+            className={activeTab === "privacidade" ? "active" : ""}
+            onClick={() => setActiveTab("privacidade")}
+          >
+            <Icon name="lock" size={15} /> Privacidade & Dados
           </button>
         </div>
 
@@ -628,6 +657,90 @@ export default function UserProfileModal({ onClose }) {
                     onChange={(e) => setConfirmPassword(e.target.value)}
                   />
                 </label>
+              </div>
+            </div>
+          )}
+
+          {/* ABA 5: PRIVACIDADE & GERENCIAMENTO DE DADOS (LGPD) */}
+          {activeTab === "privacidade" && (
+            <div className="profile-tab-section privacy-profile-section">
+              <div className="privacy-summary-card">
+                <h4>
+                  <Icon name="shieldCheck" size={18} /> Seus Dados e Direitos sob a LGPD
+                </h4>
+                <p>
+                  O GastroMatch respeita a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).
+                  Abaixo você pode auditar as categorias de dados pessoais mantidas em sua conta:
+                </p>
+                <div className="privacy-data-list">
+                  <div className="privacy-data-chip">
+                    <Icon name="fileText" size={14} /> <span><strong>Nome:</strong> {name || user?.name || "Não informado"}</span>
+                  </div>
+                  <div className="privacy-data-chip">
+                    <Icon name="fileText" size={14} /> <span><strong>E-mail:</strong> {user?.email}</span>
+                  </div>
+                  <div className="privacy-data-chip">
+                    <Icon name="fileText" size={14} /> <span><strong>Telefone:</strong> {phone || "Não cadastrado"}</span>
+                  </div>
+                  <div className="privacy-data-chip">
+                    <Icon name="mapPin" size={14} /> <span><strong>Localidade:</strong> {city ? `${city}/${state || ""}` : "Não informada"}</span>
+                  </div>
+                </div>
+
+                {onOpenPrivacy && (
+                  <button
+                    type="button"
+                    className="button button-small button-outline"
+                    onClick={onOpenPrivacy}
+                  >
+                    <Icon name="fileText" size={14} /> Ler Política de Privacidade Completa
+                  </button>
+                )}
+              </div>
+
+              <div className="privacy-danger-zone">
+                <h4>
+                  <Icon name="trash" size={18} /> Exclusão Definitiva de Dados (Direito ao Esquecimento)
+                </h4>
+                <p>
+                  Em conformidade com o Artigo 18 da LGPD e as diretrizes de contas da App Store e Google Play,
+                  você tem o direito de solicitar a eliminação imediata e permanente de sua conta e dados pessoais.
+                  Esta ação não pode ser desfeita: suas compras digitais, avaliações, preferências e histórico serão expurgados ou anonimizados.
+                </p>
+
+                {!showDeleteConfirm ? (
+                  <button
+                    type="button"
+                    className="btn-delete-account"
+                    onClick={() => setShowDeleteConfirm(true)}
+                  >
+                    <Icon name="trash" size={16} /> Excluir Minha Conta e Dados Pessoais
+                  </button>
+                ) : (
+                  <div className="delete-confirmation-box">
+                    <p>
+                      ⚠️ <strong>Atenção:</strong> Tem certeza de que deseja excluir permanentemente sua conta e todos os dados associados?
+                    </p>
+                    <div className="delete-confirmation-actions">
+                      <button
+                        type="button"
+                        className="button button-small button-outline"
+                        onClick={() => setShowDeleteConfirm(false)}
+                        disabled={deleting}
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-delete-account"
+                        onClick={handleDeleteAccount}
+                        disabled={deleting}
+                      >
+                        <Icon name="trash" size={15} /> {deleting ? "Excluindo..." : "Sim, Excluir Definitivamente"}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 import { api } from "../services/api";
 
@@ -7,275 +7,166 @@ export default function PaymentModal({
   totalAmount = 0,
   onClose,
   onPaymentSuccess,
+  onOrderPending,
   onOpenPurchasedRecipes,
   onOpenRecipeLocation
 }) {
-  const [method, setMethod] = useState("PIX"); // PIX or CREDIT_CARD
-  const [step, setStep] = useState("select"); // select, processing, pix_pay, card_form, success
+  const [method, setMethod] = useState("PIX");
+  const [step, setStep] = useState("select");
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [copied, setCopied] = useState(false);
-
-  // Order & Payment response from DB
   const [orderData, setOrderData] = useState(null);
-  const [paymentData, setPaymentData] = useState(null);
+  const requestInFlight = useRef(false);
+  const [mode, setMode] = useState(null);
 
-  // Credit Card Form state
-  const [cardForm, setCardForm] = useState({
-    number: "",
-    name: "",
-    expiry: "",
-    cvv: "",
-    installments: "1"
-  });
+  useEffect(() => {
+    api.checkoutMode().then(({ mode }) => setMode(mode)).catch(() => setMode("unavailable"));
+  }, []);
 
-  const handleCardChange = (field, value) => {
-    setCardForm((prev) => ({ ...prev, [field]: value }));
-  };
-
-  const handleStartCheckout = async (selectedMethod = method) => {
+  async function submitPayment() {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     setLoading(true);
     setErrorMessage("");
 
     try {
-      // Map cart items for backend
-      const itemsPayload = cartItems.map((item) => ({
-        recipeId: item.recipe?.id || item.id,
-        price: item.totalPrice || item.recipe?.price || item.price || 29.9,
-        quantity: 1
-      }));
+      const response = step === "pix_pay"
+        ? await api.confirmPayment(orderData.id)
+        : await api.checkout(cartItems.map((item) => ({
+            recipeId: item.recipe?.id ?? item.id,
+            quantity: 1,
+            includeKit: Boolean(item.includeKit),
+            includeDelivery: Boolean(item.includeDelivery)
+          })), method);
 
-      // Call Express API endpoint POST /api/orders
-      const response = await api.checkout(itemsPayload, selectedMethod, cardForm);
+      const order = response.order;
+      if (response.payment?.url && order?.status === "PENDING") {
+        window.location.assign(response.payment.url);
+        return;
+      }
+      const expectedStatus = step === "select" && method === "PIX" ? "PENDING" : "PAID";
+      if (!order?.id || order.status !== expectedStatus) {
+        throw new Error("A API não retornou o status esperado para o pedido.");
+      }
 
-      setOrderData(response.order);
-      setPaymentData(response.payment);
-
-      if (selectedMethod === "PIX") {
+      setOrderData(order);
+      if (order.status === "PENDING") {
         setStep("pix_pay");
+        onOrderPending?.(order);
       } else {
         setStep("success");
-        if (onPaymentSuccess) onPaymentSuccess({ ...response.order, status: "PAID", cartItems });
+        onPaymentSuccess?.(order);
       }
     } catch (error) {
-      console.warn("Erro ao comunicar com backend PostgreSQL:", error.message);
-
-      // Fallback simulating real DB order when backend dev server is restarting
-      const mockOrderId = Math.floor(1000 + Math.random() * 9000);
-      const mockOrder = {
-        id: mockOrderId,
-        status: selectedMethod === "CREDIT_CARD" ? "PAID" : "PENDING",
-        total: totalAmount,
-        createdAt: new Date().toISOString(),
-        items: cartItems
-      };
-
-      const mockPixCode = `00020126580014BR.GOV.BCB.PIX0136gastromatch-pix-${mockOrderId}520400005303986540${totalAmount.toFixed(2).length}${totalAmount.toFixed(2)}5802BR5910GASTROMATCH6012FLORIANOPOLIS6304`;
-
-      setOrderData(mockOrder);
-      setPaymentData({
-        method: selectedMethod,
-        copyPasteCode: mockPixCode,
-        qrCodeUrl: `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(mockPixCode)}`,
-        brand: "VISA",
-        last4: cardForm.number.slice(-4) || "4242"
-      });
-
-      if (selectedMethod === "PIX") {
-        setStep("pix_pay");
-      } else {
-        setStep("success");
-        if (onPaymentSuccess) onPaymentSuccess({ ...mockOrder, status: "PAID", cartItems });
-      }
+      setErrorMessage(error.message || "Não foi possível processar o pedido. Tente novamente.");
     } finally {
+      requestInFlight.current = false;
       setLoading(false);
     }
-  };
+  }
 
-  const handleConfirmPixPayment = async () => {
-    setLoading(true);
-    try {
-      let confirmedOrder = orderData;
-      if (orderData?.id) {
-        const res = await api.confirmPayment(orderData.id).catch(() => null);
-        if (res?.order) confirmedOrder = res.order;
-      }
-      setStep("success");
-      if (onPaymentSuccess) onPaymentSuccess({ ...confirmedOrder, status: "PAID", cartItems });
-    } catch (err) {
-      console.error(err);
-      setStep("success");
-    } finally {
-      setLoading(false);
-    }
+  const closeModal = () => {
+    if (!requestInFlight.current) onClose();
   };
-
-  const handleCopyPix = () => {
-    if (paymentData?.copyPasteCode) {
-      navigator.clipboard.writeText(paymentData.copyPasteCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 3000);
-    }
-  };
+  const formattedTotal = Number(orderData?.total ?? totalAmount).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL"
+  });
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={closeModal}>
       <div className="modal-content payment-modal" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-close clean-close" onClick={onClose} aria-label="Fechar">
+        <button className="modal-close clean-close" onClick={closeModal} disabled={loading} aria-label="Fechar">
           <Icon name="x" size={18} />
         </button>
 
+        {errorMessage && <div className="payment-error-alert" role="alert">{errorMessage}</div>}
+
         {/* STEP 1: Select Payment Method */}
-        {step === "select" && (
+        {step === "select" && mode !== "demo" && (
           <div className="payment-step-container">
             <div className="payment-header">
-              <span className="payment-kicker">Checkout Seguro GastroMatch</span>
+              <h2>Pagamento</h2>
+              <p>Total do pedido <strong className="highlight-price">{formattedTotal}</strong></p>
+            </div>
+            {mode === "mercado_pago" ? (
+              <>
+                <p>O pagamento é feito no checkout do Mercado Pago. A receita é liberada após a confirmação.</p>
+                <button className="button button-orange button-full" disabled={loading} onClick={submitPayment}>
+                  {loading ? "Abrindo checkout…" : "Continuar para pagamento"}
+                </button>
+              </>
+            ) : (
+              <p role="status">{mode === null ? "Carregando checkout…" : "O checkout está indisponível."}</p>
+            )}
+          </div>
+        )}
+
+        {step === "select" && mode === "demo" && (
+          <div className="payment-step-container">
+            <div className="payment-header">
+              <span className="payment-kicker">Checkout de demonstração</span>
               <h2>Escolha a Forma de Pagamento</h2>
-              <p>Total do Pedido: <strong className="highlight-price">R$ {totalAmount.toFixed(2)}</strong></p>
+              <p>Total do Pedido: <strong className="highlight-price">{formattedTotal}</strong></p>
             </div>
 
-            {errorMessage && <div className="payment-error-alert">{errorMessage}</div>}
+            <p>Pagamento simulado, sem cobrança. Nenhum dado de cartão é necessário.</p>
 
             <div className="payment-methods-grid">
-              <div
+              <label
                 className={`payment-method-card ${method === "PIX" ? "selected" : ""}`}
-                onClick={() => setMethod("PIX")}
               >
                 <div className="method-icon-box pix-icon">
                   <Icon name="check" size={20} />
                 </div>
                 <div>
-                  <strong>PIX Instantâneo</strong>
-                  <span>Aprovação imediata com QR Code ou Copia e Cola</span>
+                  <strong>PIX simulado</strong>
+                  <span>Confirme a simulação na próxima etapa</span>
                 </div>
-                <input type="radio" name="payMethod" checked={method === "PIX"} onChange={() => setMethod("PIX")} />
-              </div>
+                <input type="radio" name="payMethod" disabled={loading} checked={method === "PIX"} onChange={() => setMethod("PIX")} />
+              </label>
 
-              <div
+              <label
                 className={`payment-method-card ${method === "CREDIT_CARD" ? "selected" : ""}`}
-                onClick={() => setMethod("CREDIT_CARD")}
               >
                 <div className="method-icon-box card-icon">
                   <Icon name="bag" size={20} />
                 </div>
                 <div>
                   <strong>Cartão de Crédito</strong>
-                  <span>Visa, Mastercard, Elo em até 6x sem juros</span>
+                  <span>Simule a aprovação sem informar um cartão</span>
                 </div>
-                <input type="radio" name="payMethod" checked={method === "CREDIT_CARD"} onChange={() => setMethod("CREDIT_CARD")} />
-              </div>
+                <input type="radio" name="payMethod" disabled={loading} checked={method === "CREDIT_CARD"} onChange={() => setMethod("CREDIT_CARD")} />
+              </label>
             </div>
-
-            {method === "CREDIT_CARD" ? (
-              <div className="credit-card-form">
-                <div className="form-group">
-                  <label>Número do Cartão</label>
-                  <input
-                    type="text"
-                    placeholder="0000 0000 0000 0000"
-                    maxLength={19}
-                    value={cardForm.number}
-                    onChange={(e) => handleCardChange("number", e.target.value)}
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Nome no Cartão</label>
-                  <input
-                    type="text"
-                    placeholder="NOME COMO NO CARTÃO"
-                    value={cardForm.name}
-                    onChange={(e) => handleCardChange("name", e.target.value.toUpperCase())}
-                  />
-                </div>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Validade (MM/AA)</label>
-                    <input
-                      type="text"
-                      placeholder="12/28"
-                      maxLength={5}
-                      value={cardForm.expiry}
-                      onChange={(e) => handleCardChange("expiry", e.target.value)}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>CVV</label>
-                    <input
-                      type="password"
-                      placeholder="123"
-                      maxLength={4}
-                      value={cardForm.cvv}
-                      onChange={(e) => handleCardChange("cvv", e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="form-group">
-                  <label>Parcelas</label>
-                  <select
-                    value={cardForm.installments}
-                    onChange={(e) => handleCardChange("installments", e.target.value)}
-                  >
-                    <option value="1">1x de R$ {totalAmount.toFixed(2)} (Sem juros)</option>
-                    <option value="2">2x de R$ {(totalAmount / 2).toFixed(2)} (Sem juros)</option>
-                    <option value="3">3x de R$ {(totalAmount / 3).toFixed(2)} (Sem juros)</option>
-                  </select>
-                </div>
-              </div>
-            ) : null}
 
             <div className="payment-action-bar">
               <button
                 className="button button-orange button-full"
                 disabled={loading}
-                onClick={() => handleStartCheckout(method)}
+                onClick={submitPayment}
               >
-                {loading ? "Processando no Banco de Dados..." : method === "PIX" ? "Gerar QR Code PIX" : "Pagar com Cartão"}
+                {loading ? "Processando…" : method === "PIX" ? "Criar pedido PIX" : "Simular pagamento com cartão"}
               </button>
             </div>
           </div>
         )}
 
-        {/* STEP 2: PIX Payment Display */}
         {step === "pix_pay" && (
           <div className="payment-step-container pix-display-step">
             <div className="payment-header centered">
-              <span className="payment-kicker">Pagamento PIX</span>
-              <h2>Escaneie o QR Code</h2>
-              <p>Abra o app do seu banco e escaneie o código abaixo para finalizar.</p>
+              <span className="payment-kicker">PIX simulado</span>
+              <h2>Confirme o pedido de teste</h2>
+              <p>Pedido #GM-{orderData.id} · {formattedTotal}</p>
+              <p>Você também pode confirmar o pagamento simulado em Meus Pedidos.</p>
             </div>
-
-            <div className="pix-qr-box">
-              <img
-                src={paymentData?.qrCodeUrl || `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=GASTROMATCH`}
-                alt="QR Code PIX GastroMatch"
-              />
-              <div className="pix-timer">
-                <Icon name="clock" size={14} /> Válido por 15:00 minutos
-              </div>
-            </div>
-
-            <div className="pix-copy-section">
-              <label>Ou use o PIX Copia e Cola:</label>
-              <div className="copy-input-group">
-                <input type="text" readOnly value={paymentData?.copyPasteCode || ""} />
-                <button className="button button-small button-outline" onClick={handleCopyPix}>
-                  {copied ? "Copiado! ✓" : "Copiar"}
-                </button>
-              </div>
-            </div>
-
-            <div className="pix-confirm-box">
-              <button
-                className="button button-orange button-full"
-                disabled={loading}
-                onClick={handleConfirmPixPayment}
-              >
-                {loading ? "Registrando no Banco..." : "Simular Pagamento Confirmado no Banco ✓"}
-              </button>
-              <span className="db-sync-note">
-                <Icon name="shieldCheck" size={13} /> Sincronizado em tempo real com o banco de dados PostgreSQL
-              </span>
-            </div>
+            <button
+              className="button button-orange button-full"
+              disabled={loading}
+              onClick={submitPayment}
+            >
+              {loading ? "Confirmando…" : "Confirmar PIX simulado"}
+            </button>
           </div>
         )}
 
@@ -286,29 +177,25 @@ export default function PaymentModal({
               <Icon name="check" size={32} />
             </div>
 
-            <h2>Pagamento Confirmado!</h2>
-            <p className="success-sub">Seu pedido foi registrado com sucesso no banco de dados do GastroMatch.</p>
+            <h2>Pagamento simulado confirmado</h2>
+            <p className="success-sub">Seu pedido de teste foi registrado no GastroMatch.</p>
 
             <div className="order-receipt-card">
               <div className="receipt-row">
                 <span>Número do Pedido:</span>
-                <strong>#GM-{orderData?.id || Math.floor(1000 + Math.random() * 9000)}</strong>
+                <strong>#GM-{orderData.id}</strong>
               </div>
               <div className="receipt-row">
-                <span>Status no Banco de Dados:</span>
-                <strong className="status-paid"><Icon name="shieldCheck" size={14} /> PAGO / CONFIRMADO</strong>
+                <span>Status do pedido:</span>
+                <strong className="status-paid"><Icon name="shieldCheck" size={14} /> SIMULAÇÃO CONFIRMADA</strong>
               </div>
               <div className="receipt-row">
                 <span>Forma de Pagamento:</span>
-                <strong>{method === "PIX" ? "PIX Instantâneo" : `Cartão de Crédito (${paymentData?.brand || "VISA"} final ${paymentData?.last4 || "4242"})`}</strong>
+                <strong>{method === "PIX" ? "PIX simulado" : "Cartão simulado"}</strong>
               </div>
               <div className="receipt-row">
-                <span>Total Pago:</span>
-                <strong>R$ {totalAmount.toFixed(2)}</strong>
-              </div>
-              <div className="receipt-row">
-                <span>Previsão de Entrega do Kit:</span>
-                <strong>~35 minutos (Raio Florianópolis)</strong>
+                <span>Valor simulado:</span>
+                <strong>{formattedTotal}</strong>
               </div>
             </div>
 
@@ -339,7 +226,7 @@ export default function PaymentModal({
                 </button>
               )}
 
-              <button className="button button-small button-outline button-full" onClick={onClose}>
+              <button className="button button-small button-outline button-full" onClick={closeModal}>
                 Concluir & Voltar ao Catálogo
               </button>
             </div>

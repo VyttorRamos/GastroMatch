@@ -45,6 +45,11 @@ export const api = {
       body: JSON.stringify(data)
     }),
 
+  deleteAccount: () =>
+    request("/auth/account", {
+      method: "DELETE"
+    }),
+
   recipes: (search = "") =>
     request(`/recipes${search ? `?search=${encodeURIComponent(search)}` : ""}`),
 
@@ -71,16 +76,18 @@ export const api = {
 
   orders: () => request("/orders"),
 
+  checkoutMode: () => request("/orders/checkout-mode"),
+
   createOrder: (items) =>
     request("/orders", {
       method: "POST",
       body: JSON.stringify({ items })
     }),
 
-  checkout: (items, paymentMethod = "PIX", cardDetails = {}) =>
+  checkout: (items, paymentMethod = "PIX") =>
     request("/orders", {
       method: "POST",
-      body: JSON.stringify({ items, paymentMethod, cardDetails })
+      body: JSON.stringify({ items, paymentMethod })
     }),
 
   confirmPayment: (orderId) =>

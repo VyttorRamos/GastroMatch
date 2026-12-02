@@ -15,7 +15,14 @@ export default function CustomerOrdersModal({
   onOrderPaid
 }) {
   const [orders, setOrders] = useState(propOrders);
+  const [paymentError, setPaymentError] = useState("");
+  const [confirmingOrder, setConfirmingOrder] = useState(null);
+  const [checkoutMode, setCheckoutMode] = useState(null);
   const [loading, setLoading] = useState(propOrders.length === 0);
+
+  useEffect(() => {
+    api.checkoutMode().then(({ mode }) => setCheckoutMode(mode)).catch(() => setCheckoutMode("unavailable"));
+  }, []);
 
   useEffect(() => {
     api.orders()
@@ -33,18 +40,24 @@ export default function CustomerOrdersModal({
   }, [propOrders]);
 
   const handleConfirmPending = async (orderId) => {
+    setPaymentError("");
+    setConfirmingOrder(orderId);
     try {
       const res = await api.confirmPayment(orderId);
-      if (res?.order) {
+      if (res?.order?.status === "PAID") {
         setOrders((prev) =>
           prev.map((o) => (o.id === orderId ? res.order : o))
         );
         if (onOrderPaid) onOrderPaid(res.order);
+      } else if (res?.payment?.url) {
+        window.location.assign(res.payment.url);
+      } else {
+        throw new Error("O pagamento ainda não foi confirmado.");
       }
-    } catch {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, status: "PAID" } : o))
-      );
+    } catch (error) {
+      setPaymentError(error.message || "Não foi possível confirmar o pedido.");
+    } finally {
+      setConfirmingOrder(null);
     }
   };
 
@@ -55,6 +68,7 @@ export default function CustomerOrdersModal({
           <Icon name="x" size={20} />
         </button>
 
+        {paymentError && <div className="payment-error-alert" role="alert">{paymentError}</div>}
         <div className="customer-orders-header">
           <div className="orders-icon-bubble">
             <Icon name="bag" size={24} />
@@ -166,15 +180,16 @@ export default function CustomerOrdersModal({
                       })}
                     </div>
 
-                    {!isPaid && (
+                    {ord.status === "PENDING" && (ord.paymentProvider === "MERCADO_PAGO" || checkoutMode === "demo") && (
                       <div className="order-pending-pay-bar">
-                        <span>Finalize o pagamento deste pedido para desbloquear a receita:</span>
+                        <span>{ord.paymentProvider === "MERCADO_PAGO" ? "Consulte o pagamento ou retome o checkout." : "Confirme o PIX simulado para desbloquear a receita."}</span>
                         <button
                           type="button"
                           className="button button-small button-orange"
+                          disabled={confirmingOrder !== null}
                           onClick={() => handleConfirmPending(ord.id)}
                         >
-                          <Icon name="check" size={14} /> Confirmar Pagamento PIX
+                          <Icon name="check" size={14} /> {confirmingOrder === ord.id ? "Verificando…" : ord.paymentProvider === "MERCADO_PAGO" ? "Verificar pagamento" : "Confirmar PIX simulado"}
                         </button>
                       </div>
                     )}
