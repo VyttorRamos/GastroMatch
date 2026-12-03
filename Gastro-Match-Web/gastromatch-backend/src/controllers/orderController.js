@@ -114,8 +114,11 @@ async function confirmPayment(req, res) {
     let order = await prisma.order.findFirst(query);
     if (!order) return res.status(404).json({ message: "Pedido não encontrado." });
 
+    const verifyOnly = req.body?.verifyOnly === true;
     if (order.paymentProvider === "MERCADO_PAGO") {
-      if (order.status !== "PENDING") return res.json({ order });
+      if (order.status !== "PENDING" || (verifyOnly && !order.mercadoPagoOrderId)) {
+        return res.json({ order });
+      }
       if (checkoutMode() !== "mercado_pago") {
         return res.status(409).json({ message: "O checkout deste pedido está indisponível." });
       }
@@ -124,7 +127,7 @@ async function confirmPayment(req, res) {
       return res.json({ order, payment: { url } });
     }
 
-    if (checkoutMode() !== "demo") {
+    if (verifyOnly || checkoutMode() !== "demo") {
       return res.status(409).json({ message: "Este pedido pertence ao checkout de demonstração." });
     }
     await prisma.order.updateMany({

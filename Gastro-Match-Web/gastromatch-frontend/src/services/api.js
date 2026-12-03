@@ -90,9 +90,10 @@ export const api = {
       body: JSON.stringify({ items, paymentMethod })
     }),
 
-  confirmPayment: (orderId) =>
+  confirmPayment: (orderId, { verifyOnly = false } = {}) =>
     request(`/orders/${orderId}/confirm-payment`, {
-      method: "POST"
+      method: "POST",
+      body: JSON.stringify({ verifyOnly })
     }),
 
   myRecipes: () => request("/recipes/mine"),

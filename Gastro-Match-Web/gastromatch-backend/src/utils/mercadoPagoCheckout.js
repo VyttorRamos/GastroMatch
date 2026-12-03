@@ -2,9 +2,13 @@ const { createHmac, timingSafeEqual } = require("node:crypto");
 const prisma = require("../config/prisma");
 
 function checkoutMode() {
-  const { MERCADO_PAGO_ACCESS_TOKEN, MERCADO_PAGO_WEBHOOK_SECRET, CHECKOUT_SITE_URL, NODE_ENV } = process.env;
+  const {
+    MERCADO_PAGO_ACCESS_TOKEN, MERCADO_PAGO_WEBHOOK_SECRET, MERCADO_PAGO_POLLING_SELLER_ID,
+    CHECKOUT_SITE_URL, NODE_ENV
+  } = process.env;
   if (MERCADO_PAGO_ACCESS_TOKEN || MERCADO_PAGO_WEBHOOK_SECRET) {
-    return MERCADO_PAGO_ACCESS_TOKEN && MERCADO_PAGO_WEBHOOK_SECRET && CHECKOUT_SITE_URL
+    return MERCADO_PAGO_ACCESS_TOKEN && CHECKOUT_SITE_URL &&
+      (MERCADO_PAGO_WEBHOOK_SECRET || /^\d+$/.test(MERCADO_PAGO_POLLING_SELLER_ID ?? ""))
       ? "mercado_pago" : "unavailable";
   }
   return NODE_ENV === "production" ? "unavailable" : "demo";
@@ -29,6 +33,16 @@ function reference(order) {
 }
 
 async function createCheckout(order) {
+  const sellerId = process.env.MERCADO_PAGO_POLLING_SELLER_ID;
+  if (sellerId && !process.env.MERCADO_PAGO_WEBHOOK_SECRET) {
+    const account = await fetch("https://api.mercadopago.com/users/me", {
+      headers: { Authorization: `Bearer ${process.env.MERCADO_PAGO_ACCESS_TOKEN}` },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (!account.ok || String((await account.json()).id) !== sellerId) {
+      throw new Error("O Access Token não corresponde à conta recebedora configurada.");
+    }
+  }
   const site = new URL(process.env.CHECKOUT_SITE_URL);
   if (site.protocol !== "https:") throw new Error("CHECKOUT_SITE_URL deve usar HTTPS.");
   site.searchParams.set("checkout", String(order.id));

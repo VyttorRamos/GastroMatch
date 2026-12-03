@@ -171,24 +171,28 @@ function GastroMatchApp() {
       return;
     }
 
-    api.orders()
-      .then((apiList) => {
-        setUserOrders(Array.isArray(apiList) ? apiList : []);
-      })
-      .catch(() => {
-        setUserOrders([]);
-      });
-  }, [user]);
-
-  useEffect(() => {
-    if (!user) return;
+    let cancelled = false;
     const url = new URL(window.location.href);
     const checkoutOrder = url.searchParams.get("checkout");
-    if (!checkoutOrder || !/^\d+$/.test(checkoutOrder)) return;
+    const returnedFromCheckout = checkoutOrder !== null && /^\d+$/.test(checkoutOrder);
 
-    url.searchParams.delete("checkout");
-    window.history.replaceState(window.history.state, "", url);
-    setOrdersModalOpen(true);
+    async function loadOrders() {
+      if (returnedFromCheckout) {
+        await api.confirmPayment(checkoutOrder, { verifyOnly: true }).catch(() => {});
+      }
+
+      const orders = await api.orders().catch(() => []);
+      if (cancelled) return;
+      setUserOrders(Array.isArray(orders) ? orders : []);
+      if (returnedFromCheckout) {
+        url.searchParams.delete("checkout");
+        window.history.replaceState(window.history.state, "", url);
+        setOrdersModalOpen(true);
+      }
+    }
+
+    loadOrders();
+    return () => { cancelled = true; };
   }, [user]);
 
   const purchasedRecipes = useMemo(() => {
