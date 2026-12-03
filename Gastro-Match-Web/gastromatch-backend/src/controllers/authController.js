@@ -46,7 +46,7 @@ async function register(req, res) {
       return res.status(400).json({ message: "Informe um endereço de e-mail válido (ex: nome@dominio.com)." });
     if (password.length < 6)
       return res.status(400).json({ message: "A senha deve ter pelo menos 6 caracteres." });
-    if (!["USER", "CHEF", "ADMIN"].includes(role))
+    if (!["USER", "CHEF"].includes(role))
       return res.status(400).json({ message: "Tipo de usuário inválido para criação de conta." });
     if (role === "CHEF" && (!cnpj || !isValidCnpj(cnpj)))
       return res.status(400).json({ message: "Informe um CNPJ válido com 14 dígitos (verificado pela Receita Federal)." });
@@ -124,7 +124,10 @@ async function login(req, res) {
       }
     });
 
-    const isDemoAccount = user && user.email.endsWith("@gastromatch.com") && ["123456", "chef123", "admin123"].includes(password);
+    const isDemoAccount =
+      process.env.NODE_ENV !== "production" &&
+      user?.email.endsWith("@gastromatch.com") &&
+      ["123456", "chef123", "admin123"].includes(password);
     if (!user || (!isDemoAccount && !(await bcrypt.compare(password, user.passwordHash))))
       return res.status(401).json({ message: "Email ou senha inválidos." });
 
