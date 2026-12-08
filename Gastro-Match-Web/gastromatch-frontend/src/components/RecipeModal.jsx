@@ -366,12 +366,23 @@ export default function RecipeModal({
             <div className="recipe-fullpage-content-box">
               {activeTab === "preparo" && (
                 <div className="tab-content">
-                  <h3>Passo a Passo Completo & Videoaula do Chef</h3>
+                  <h3>Modo de preparo e materiais da receita</h3>
                   {hasAccess ? (
                     <>
                       <p className="tab-description">
                         {recipe.instructions || "Siga as etapas detalhadas abaixo para reproduzir a receita com fidelidade."}
                       </p>
+
+                      {recipe.pdf && (
+                        <button
+                          type="button"
+                          className="button button-small button-orange"
+                          onClick={() => api.downloadRecipePdf(recipe.id, recipe.pdf.name)
+                            .catch((error) => showAlert(error.message, "error"))}
+                        >
+                          Baixar PDF da receita
+                        </button>
+                      )}
 
                       {recipe.videoUrl && (
                         <div className="videoaula-card-box">
@@ -405,7 +416,7 @@ export default function RecipeModal({
                       </div>
                     </>
                   ) : (
-                    renderPaywall("o Modo de Preparo e a Videoaula")
+                    renderPaywall("o modo de preparo e os materiais da receita")
                   )}
                 </div>
               )}

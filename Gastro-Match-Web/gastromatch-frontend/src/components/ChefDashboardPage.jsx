@@ -8,6 +8,15 @@ import {
 } from "../services/AuthContext";
 import { formatCnpj, isValidCnpj, generateValidCnpj, isValidEmail } from "../utils/validators";
 
+function readPdf(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, content: reader.result.split(",")[1] });
+    reader.onerror = () => reject(new Error("Não foi possível ler o PDF. Selecione o arquivo novamente."));
+    reader.readAsDataURL(file);
+  });
+}
+
 function formatPrice(val) {
   if (val === undefined || val === null) return "0,00";
   return Number(val).toFixed(2).replace(".", ",");
@@ -72,7 +81,7 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
+  const [recipeSaveError, setRecipeSaveError] = useState("");
 
   // Portal Access & Onboarding State (when not authenticated as chef)
   const [accessTab, setAccessTab] = useState("login"); // "login" | "register"
@@ -98,6 +107,10 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
 
   // Editing Recipe State
   const [editingRecipeId, setEditingRecipeId] = useState(null);
+  const [savedPdf, setSavedPdf] = useState(null);
+  const [pdfFile, setPdfFile] = useState(null);
+  const [removePdf, setRemovePdf] = useState(false);
+  const [pdfError, setPdfError] = useState("");
 
   // New Recipe Form State
   const [form, setForm] = useState({
@@ -117,6 +130,10 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
     kitDescription: "Insumos frescos selecionados e higienizados, temperos artesanais e receita impressa."
   });
 
+  const selectedCategoryId = categories.some((category) => String(category.id) === form.categoryId)
+    ? form.categoryId
+    : String(categories[0]?.id ?? "");
+
   // Dynamic Ingredients List
   const [ingredientsList, setIngredientsList] = useState([
     { name: "Massa fresca artesanal", quantity: "300g" },
@@ -127,16 +144,15 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
   const [newIngQty, setNewIngQty] = useState("");
 
   useEffect(() => {
-    if (!feedbackMsg && !errorMsg && !docSuccessMsg && !docErrorMsg && !loginError) return;
+    if (!feedbackMsg && !docSuccessMsg && !docErrorMsg && !loginError) return;
     const timer = setTimeout(() => {
       setFeedbackMsg("");
-      setErrorMsg("");
       setDocSuccessMsg("");
       setDocErrorMsg("");
       setLoginError("");
     }, 2800);
     return () => clearTimeout(timer);
-  }, [feedbackMsg, errorMsg, docSuccessMsg, docErrorMsg, loginError]);
+  }, [feedbackMsg, docSuccessMsg, docErrorMsg, loginError]);
 
   useEffect(() => {
     if (isChefOrAdmin) {
@@ -182,7 +198,12 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
   }
 
   function handleStartEdit(recipe) {
+    setRecipeSaveError("");
     setEditingRecipeId(recipe.id);
+    setSavedPdf(recipe.pdf || null);
+    setPdfFile(null);
+    setRemovePdf(false);
+    setPdfError("");
     setForm({
       title: recipe.title || "",
       description: recipe.description || "",
@@ -216,7 +237,12 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
   }
 
   function handleCancelEdit() {
+    setRecipeSaveError("");
     setEditingRecipeId(null);
+    setSavedPdf(null);
+    setPdfFile(null);
+    setRemovePdf(false);
+    setPdfError("");
     setForm({
       title: "",
       description: "",
@@ -237,13 +263,34 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
     setActiveTab("recipes");
   }
 
+  function handleRecipePdfChange(event) {
+    const file = event.target.files?.[0] || null;
+    setPdfFile(null);
+    setPdfError("");
+    if (!file) return;
+    if (!/\.pdf$/i.test(file.name) || file.size === 0 || file.size > 5 * 1024 * 1024) {
+      event.target.value = "";
+      setPdfError("Selecione um PDF válido de até 5 MB.");
+      return;
+    }
+    setPdfFile(file);
+    setRemovePdf(false);
+  }
+
   async function handleSubmitRecipe(e) {
     e.preventDefault();
-    setErrorMsg("");
+    setRecipeSaveError("");
     setFeedbackMsg("");
 
     if (!form.title || !form.description || !form.instructions) {
-      setErrorMsg("Preencha o título, a descrição e o modo de preparo.");
+      setRecipeSaveError("Preencha o título, a descrição e o modo de preparo.");
+      return;
+    }
+
+    if (pdfError) return;
+
+    if (!selectedCategoryId) {
+      setRecipeSaveError("Nenhuma categoria está disponível. Volte ao painel e tente novamente.");
       return;
     }
 
@@ -251,7 +298,7 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
       setLoading(true);
       const payload = {
         ...form,
-        categoryId: Number(form.categoryId),
+        categoryId: Number(selectedCategoryId),
         price: Number(form.price),
         prepTime: Number(form.prepTime),
         servings: Number(form.servings),
@@ -259,7 +306,8 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
         kitPrice: form.hasKit ? Number(form.kitPrice) : null,
         kitStock: form.hasKit ? Number(form.kitStock) : 0,
         kitDescription: form.hasKit ? form.kitDescription : null,
-        ingredientsList
+        ingredientsList,
+        ...(pdfFile ? { pdf: await readPdf(pdfFile) } : removePdf ? { pdf: null } : {})
       };
 
       if (editingRecipeId) {
@@ -273,6 +321,10 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
       }
 
       setEditingRecipeId(null);
+      setSavedPdf(null);
+      setPdfFile(null);
+      setRemovePdf(false);
+      setPdfError("");
       // Reset form
       setForm({
         title: "",
@@ -297,7 +349,13 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
       if (onRecipeCreated) onRecipeCreated();
       setActiveTab("recipes");
     } catch (err) {
-      setErrorMsg(err.message || "Erro ao salvar receita.");
+      if (err.status === 401) {
+        setRecipeSaveError("Sua sessão não está válida. Entre novamente com sua conta de chef ou administrador para publicar.");
+      } else if (err.status === 403) {
+        setRecipeSaveError("Esta conta não tem permissão para publicar receitas.");
+      } else {
+        setRecipeSaveError(err.message || "Erro ao salvar receita.");
+      }
     } finally {
       setLoading(false);
     }
@@ -1332,7 +1390,6 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
 
           {/* Notificações e Alertas */}
           {feedbackMsg && <div className="page-alert success">{feedbackMsg}</div>}
-          {errorMsg && <div className="page-alert error">{errorMsg}</div>}
 
           {/* ABA 1: MINHAS RECEITAS & KITS */}
           {activeTab === "recipes" && (
@@ -1464,7 +1521,7 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
                     <label className="form-field">
                       <span>Categoria Gastronômica *</span>
                       <select
-                        value={form.categoryId}
+                        value={selectedCategoryId}
                         onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
                       >
                         {categories.map((c) => (
@@ -1546,14 +1603,26 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
                     </label>
 
                     <label className="form-field">
-                      <span>Link da Videoaula Didática (YouTube / Vimeo)</span>
-                      <input
-                        type="url"
-                        placeholder="https://www.youtube.com/watch?v=..."
-                        value={form.videoUrl}
-                        onChange={(e) => setForm({ ...form, videoUrl: e.target.value })}
-                      />
+                      <span>Material da receita em PDF (opcional)</span>
+                      <input type="file" accept=".pdf,application/pdf" onChange={handleRecipePdfChange} />
+                      <small>PDF de até 5 MB.</small>
                     </label>
+                    {pdfError && <div role="alert" className="page-alert error">{pdfError}</div>}
+                    {!pdfFile && savedPdf && !removePdf && (
+                      <div>
+                        <button
+                          type="button"
+                          className="button button-outline button-small"
+                          onClick={() => api.downloadRecipePdf(editingRecipeId, savedPdf.name)
+                            .catch((error) => setRecipeSaveError(error.message))}
+                        >
+                          Baixar {savedPdf.name}
+                        </button>
+                        <button type="button" className="button button-outline button-small" onClick={() => setRemovePdf(true)}>
+                          Remover PDF
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <label className="form-field">
@@ -1665,6 +1734,8 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
                     </div>
                   )}
                 </div>
+
+                {recipeSaveError && <div role="alert" className="page-alert error">{recipeSaveError}</div>}
 
                 {/* Botão de Envio */}
                 <div className="form-actions-submit">

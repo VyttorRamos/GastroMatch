@@ -1,5 +1,48 @@
 const prisma = require("../config/prisma");
 
+const maxPdfBytes = 5 * 1024 * 1024;
+
+function parseRecipePdf(pdf) {
+  if (!pdf || typeof pdf.name !== "string" || !/\.pdf$/i.test(pdf.name) ||
+      typeof pdf.content !== "string" || pdf.content.length > Math.ceil(maxPdfBytes / 3) * 4) {
+    return null;
+  }
+  const content = Buffer.from(pdf.content, "base64");
+  if (content.length > maxPdfBytes || content.subarray(0, 5).toString() !== "%PDF-" ||
+      content.toString("base64") !== pdf.content) {
+    return null;
+  }
+  return { name: pdf.name.replace(/[/\\\x00-\x1f\x7f]/g, "_").slice(-160), content };
+}
+
+async function downloadPdf(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) {
+    return res.status(404).json({ message: "PDF não encontrado." });
+  }
+
+  const recipe = await prisma.recipe.findUnique({
+    where: { id },
+    select: {
+      authorId: true,
+      orderItems: {
+        where: { order: { userId: req.user.id, status: { in: ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"] } } },
+        take: 1,
+        select: { id: true }
+      }
+    }
+  });
+  if (!recipe) return res.status(404).json({ message: "PDF não encontrado." });
+  if (recipe.authorId !== req.user.id && req.user.role !== "ADMIN" && !recipe.orderItems.length) {
+    return res.status(403).json({ message: "O PDF está disponível após a compra da receita." });
+  }
+
+  const pdf = await prisma.recipePdf.findUnique({ where: { recipeId: id } });
+  if (!pdf) return res.status(404).json({ message: "PDF não encontrado." });
+  res.set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+  return res.attachment(pdf.name).type("application/pdf").send(Buffer.from(pdf.content));
+}
+
 async function list(req, res) {
   try {
     const { search, categoryId, difficulty } = req.query;
@@ -18,6 +61,7 @@ async function list(req, res) {
     const recipes = await prisma.recipe.findMany({
       where,
       include: {
+        pdf: { select: { name: true } },
         category: true,
         chef: {
           include: {
@@ -75,6 +119,7 @@ async function getById(req, res) {
     const recipe = await prisma.recipe.findUnique({
       where: { id: Number(req.params.id) },
       include: {
+        pdf: { select: { name: true } },
         category: true,
         chef: {
           include: {
@@ -113,6 +158,11 @@ async function create(req, res) {
       return res.status(400).json({ message: "Título, descrição, instruções, preço, tempo e porções são obrigatórios." });
     }
 
+    const pdf = req.body.pdf == null ? null : parseRecipePdf(req.body.pdf);
+    if (req.body.pdf != null && !pdf) {
+      return res.status(400).json({ message: "Anexe um PDF válido de até 5 MB." });
+    }
+
     let resolvedChefId = chefId ? Number(chefId) : null;
     if (!resolvedChefId) {
       const chef = await prisma.chef.findUnique({ where: { userId: req.user.id } });
@@ -136,7 +186,8 @@ async function create(req, res) {
         difficulty,
         categoryId: categoryId ? Number(categoryId) : null,
         chefId: resolvedChefId,
-        authorId: req.user.id
+        authorId: req.user.id,
+        ...(pdf ? { pdf: { create: pdf } } : {})
       }
     });
 
@@ -169,6 +220,7 @@ async function create(req, res) {
     const fullRecipe = await prisma.recipe.findUnique({
       where: { id: recipe.id },
       include: {
+        pdf: { select: { name: true } },
         category: true,
         chef: true,
         ingredients: { include: { ingredient: true } }
@@ -193,6 +245,7 @@ async function mine(req, res) {
         ]
       },
       include: {
+        pdf: { select: { name: true } },
         category: true,
         chef: true,
         ingredients: { include: { ingredient: true } },
@@ -232,7 +285,17 @@ async function update(req, res) {
     if (data.categoryId !== undefined) data.categoryId = data.categoryId ? Number(data.categoryId) : null;
     if (data.chefId !== undefined) data.chefId = data.chefId ? Number(data.chefId) : null;
 
-    res.json(await prisma.recipe.update({ where: { id }, data }));
+    if (req.body.pdf != null) {
+      const pdf = parseRecipePdf(req.body.pdf);
+      if (!pdf) return res.status(400).json({ message: "Anexe um PDF válido de até 5 MB." });
+      data.pdf = { upsert: { create: pdf, update: pdf } };
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (req.body.pdf === null) await tx.recipePdf.deleteMany({ where: { recipeId: id } });
+      return tx.recipe.update({ where: { id }, data, include: { pdf: { select: { name: true } } } });
+    });
+    res.json(updated);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Erro ao atualizar receita." });
@@ -258,4 +321,4 @@ async function remove(req, res) {
   }
 }
 
-module.exports = { list, getById, create, mine, update, remove };
+module.exports = { list, getById, create, mine, update, remove, downloadPdf };

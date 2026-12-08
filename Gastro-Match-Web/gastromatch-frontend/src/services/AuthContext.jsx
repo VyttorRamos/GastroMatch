@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 
 const AuthContext = createContext(null);
+const allowDemoSessions = import.meta.env.DEV;
 
 const DEMO_USERS = {
   "admin@gastromatch.com": {
@@ -99,7 +100,9 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const token = localStorage.getItem("gastromatch_token");
     const cachedUser = localStorage.getItem("gastromatch_user");
-    if (!token) {
+    if (!token || (!allowDemoSessions && token === "demo-offline-token")) {
+      localStorage.removeItem("gastromatch_token");
+      localStorage.removeItem("gastromatch_user");
       setLoading(false);
       return;
     }
@@ -128,8 +131,8 @@ export function AuthProvider({ children }) {
         setUser(u);
         localStorage.setItem("gastromatch_user", JSON.stringify(u));
       })
-      .catch(() => {
-        if (cachedUser) {
+      .catch((err) => {
+        if (cachedUser && (allowDemoSessions || err.status !== 401)) {
           try {
             let parsed = JSON.parse(cachedUser);
             if ((parsed.role === "CHEF" || parsed.chef) && parsed.role !== "ADMIN") {
@@ -166,10 +169,12 @@ export function AuthProvider({ children }) {
 
     try {
       const data = await api.login(normalized, password);
-      let finalUser =
-        preferredRole === "ADMIN" ? { ...data.user, role: "ADMIN" } : data.user;
+      if (preferredRole === "ADMIN" && data.user.role !== "ADMIN") {
+        throw new Error("Esta conta não tem acesso administrativo.");
+      }
+      let finalUser = data.user;
 
-      if ((finalUser.role === "CHEF" || finalUser.chef || localApp || preferredRole === "CHEF") && finalUser.role !== "ADMIN") {
+      if ((finalUser.role === "CHEF" || finalUser.chef || (allowDemoSessions && (localApp || preferredRole === "CHEF"))) && finalUser.role !== "ADMIN") {
         const effectiveStatus = localApp?.updatedAt
           ? localApp.status
           : finalUser.chef?.status || localApp?.status || "PENDING";
@@ -199,6 +204,10 @@ export function AuthProvider({ children }) {
       showAlert(`Bem-vindo(a), ${finalUser.name || "usuário"}! Login realizado com sucesso.`, "success");
       return finalUser;
     } catch (err) {
+      if (!allowDemoSessions) {
+        showAlert(err.message || "Não foi possível realizar o login.", "error");
+        throw err;
+      }
       if (
         localApp &&
         preferredRole !== "ADMIN" &&

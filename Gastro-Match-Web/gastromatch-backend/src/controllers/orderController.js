@@ -9,7 +9,8 @@ const orderRecipeInclude = {
         include: {
           chef: true,
           category: true,
-          ingredients: { include: { ingredient: true } }
+          ingredients: { include: { ingredient: true } },
+          pdf: { select: { name: true } }
         }
       }
     }

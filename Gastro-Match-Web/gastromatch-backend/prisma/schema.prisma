@@ -122,6 +122,7 @@ model Recipe {
   reviews      Review[]
   favorites    Favorite[]
   orderItems   OrderItem[]
+  pdf          RecipePdf?
 
   @@index([authorId])
   @@index([categoryId])
@@ -133,6 +134,13 @@ model Ingredient {
   name      String             @unique
   createdAt DateTime           @default(now())
   recipes   RecipeIngredient[]
+}
+
+model RecipePdf {
+  recipeId Int    @id
+  name     String
+  content  Bytes
+  recipe   Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
 }
 
 model RecipeIngredient {

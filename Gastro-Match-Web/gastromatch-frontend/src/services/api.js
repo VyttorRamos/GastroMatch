@@ -12,6 +12,10 @@ async function request(path, options = {}) {
     }
   });
 
+  if (response.ok && response.headers.get("Content-Type")?.startsWith("application/pdf")) {
+    return response.blob();
+  }
+
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
@@ -54,6 +58,18 @@ export const api = {
     request(`/recipes${search ? `?search=${encodeURIComponent(search)}` : ""}`),
 
   recipe: (id) => request(`/recipes/${id}`),
+
+  downloadRecipePdf: async (id, filename) => {
+    const file = await request(`/recipes/${id}/pdf`);
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
 
   categories: () => request("/categories"),
 
