@@ -377,10 +377,10 @@ export default function RecipeModal({
                         <button
                           type="button"
                           className="button button-small button-orange"
-                          onClick={() => api.downloadRecipePdf(recipe.id, recipe.pdf.name)
+                          onClick={() => api.downloadRecipeAttachment(recipe.id, recipe.pdf.name)
                             .catch((error) => showAlert(error.message, "error"))}
                         >
-                          Baixar PDF da receita
+                          Baixar anexo da receita
                         </button>
                       )}
 

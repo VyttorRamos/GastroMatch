@@ -1,24 +1,45 @@
 const prisma = require("../config/prisma");
 
-const maxPdfBytes = 5 * 1024 * 1024;
+const maxAttachmentBytes = 5 * 1024 * 1024;
+const attachmentTypes = {
+  pdf: { mime: "application/pdf", signatures: ["255044462d"] },
+  jpg: { mime: "image/jpeg", signatures: ["ffd8ff"] },
+  jpeg: { mime: "image/jpeg", signatures: ["ffd8ff"] },
+  png: { mime: "image/png", signatures: ["89504e470d0a1a0a"] },
+  gif: { mime: "image/gif", signatures: ["474946383761", "474946383961"] },
+  webp: { mime: "image/webp", signatures: ["52494646"] }
+};
+const invalidAttachment = "Anexe um arquivo PDF, JPG, PNG, WebP ou GIF válido de até 5 MB.";
 
-function parseRecipePdf(pdf) {
-  if (!pdf || typeof pdf.name !== "string" || !/\.pdf$/i.test(pdf.name) ||
-      typeof pdf.content !== "string" || pdf.content.length > Math.ceil(maxPdfBytes / 3) * 4) {
+function getAttachmentType(name) {
+  const extension = name.match(/\.([a-z]+)$/i)?.[1].toLowerCase();
+  return Object.hasOwn(attachmentTypes, extension) ? attachmentTypes[extension] : null;
+}
+
+function parseRecipeAttachment(attachment) {
+  if (!attachment || typeof attachment.name !== "string" ||
+      typeof attachment.content !== "string" ||
+      attachment.content.length > Math.ceil(maxAttachmentBytes / 3) * 4) {
     return null;
   }
-  const content = Buffer.from(pdf.content, "base64");
-  if (content.length > maxPdfBytes || content.subarray(0, 5).toString() !== "%PDF-" ||
-      content.toString("base64") !== pdf.content) {
+
+  const type = getAttachmentType(attachment.name);
+  if (!type) return null;
+
+  const content = Buffer.from(attachment.content, "base64");
+  const header = content.subarray(0, 12).toString("hex");
+  if (content.length > maxAttachmentBytes || content.toString("base64") !== attachment.content ||
+      !type.signatures.some((signature) => header.startsWith(signature)) ||
+      (type.mime === "image/webp" && header.slice(16) !== "57454250")) {
     return null;
   }
-  return { name: pdf.name.replace(/[/\\\x00-\x1f\x7f]/g, "_").slice(-160), content };
+  return { name: attachment.name.replace(/[/\\\x00-\x1f\x7f]/g, "_").slice(-160), content };
 }
 
 async function downloadPdf(req, res) {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) {
-    return res.status(404).json({ message: "PDF não encontrado." });
+    return res.status(404).json({ message: "Anexo não encontrado." });
   }
 
   const recipe = await prisma.recipe.findUnique({
@@ -32,15 +53,15 @@ async function downloadPdf(req, res) {
       }
     }
   });
-  if (!recipe) return res.status(404).json({ message: "PDF não encontrado." });
+  if (!recipe) return res.status(404).json({ message: "Anexo não encontrado." });
   if (recipe.authorId !== req.user.id && req.user.role !== "ADMIN" && !recipe.orderItems.length) {
-    return res.status(403).json({ message: "O PDF está disponível após a compra da receita." });
+    return res.status(403).json({ message: "O anexo está disponível após a compra da receita." });
   }
 
   const pdf = await prisma.recipePdf.findUnique({ where: { recipeId: id } });
-  if (!pdf) return res.status(404).json({ message: "PDF não encontrado." });
+  if (!pdf) return res.status(404).json({ message: "Anexo não encontrado." });
   res.set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
-  return res.attachment(pdf.name).type("application/pdf").send(Buffer.from(pdf.content));
+  return res.attachment(pdf.name).type(getAttachmentType(pdf.name)?.mime || "application/octet-stream").send(Buffer.from(pdf.content));
 }
 
 async function list(req, res) {
@@ -158,9 +179,9 @@ async function create(req, res) {
       return res.status(400).json({ message: "Título, descrição, instruções, preço, tempo e porções são obrigatórios." });
     }
 
-    const pdf = req.body.pdf == null ? null : parseRecipePdf(req.body.pdf);
+    const pdf = req.body.pdf == null ? null : parseRecipeAttachment(req.body.pdf);
     if (req.body.pdf != null && !pdf) {
-      return res.status(400).json({ message: "Anexe um PDF válido de até 5 MB." });
+      return res.status(400).json({ message: invalidAttachment });
     }
 
     let resolvedChefId = chefId ? Number(chefId) : null;
@@ -286,8 +307,8 @@ async function update(req, res) {
     if (data.chefId !== undefined) data.chefId = data.chefId ? Number(data.chefId) : null;
 
     if (req.body.pdf != null) {
-      const pdf = parseRecipePdf(req.body.pdf);
-      if (!pdf) return res.status(400).json({ message: "Anexe um PDF válido de até 5 MB." });
+      const pdf = parseRecipeAttachment(req.body.pdf);
+      if (!pdf) return res.status(400).json({ message: invalidAttachment });
       data.pdf = { upsert: { create: pdf, update: pdf } };
     }
 

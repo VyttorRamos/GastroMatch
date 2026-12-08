@@ -8,11 +8,13 @@ import {
 } from "../services/AuthContext";
 import { formatCnpj, isValidCnpj, generateValidCnpj, isValidEmail } from "../utils/validators";
 
-function readPdf(file) {
+const recipeAttachmentExtensions = ".pdf,.jpg,.jpeg,.png,.webp,.gif";
+
+function readAttachment(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve({ name: file.name, content: reader.result.split(",")[1] });
-    reader.onerror = () => reject(new Error("Não foi possível ler o PDF. Selecione o arquivo novamente."));
+    reader.onerror = () => reject(new Error("Não foi possível ler o anexo. Selecione o arquivo novamente."));
     reader.readAsDataURL(file);
   });
 }
@@ -107,10 +109,10 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
 
   // Editing Recipe State
   const [editingRecipeId, setEditingRecipeId] = useState(null);
-  const [savedPdf, setSavedPdf] = useState(null);
-  const [pdfFile, setPdfFile] = useState(null);
-  const [removePdf, setRemovePdf] = useState(false);
-  const [pdfError, setPdfError] = useState("");
+  const [savedAttachment, setSavedAttachment] = useState(null);
+  const [attachmentFile, setAttachmentFile] = useState(null);
+  const [removeAttachment, setRemoveAttachment] = useState(false);
+  const [attachmentError, setAttachmentError] = useState("");
 
   // New Recipe Form State
   const [form, setForm] = useState({
@@ -200,10 +202,10 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
   function handleStartEdit(recipe) {
     setRecipeSaveError("");
     setEditingRecipeId(recipe.id);
-    setSavedPdf(recipe.pdf || null);
-    setPdfFile(null);
-    setRemovePdf(false);
-    setPdfError("");
+    setSavedAttachment(recipe.pdf || null);
+    setAttachmentFile(null);
+    setRemoveAttachment(false);
+    setAttachmentError("");
     setForm({
       title: recipe.title || "",
       description: recipe.description || "",
@@ -239,10 +241,10 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
   function handleCancelEdit() {
     setRecipeSaveError("");
     setEditingRecipeId(null);
-    setSavedPdf(null);
-    setPdfFile(null);
-    setRemovePdf(false);
-    setPdfError("");
+    setSavedAttachment(null);
+    setAttachmentFile(null);
+    setRemoveAttachment(false);
+    setAttachmentError("");
     setForm({
       title: "",
       description: "",
@@ -263,18 +265,18 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
     setActiveTab("recipes");
   }
 
-  function handleRecipePdfChange(event) {
+  function handleRecipeAttachmentChange(event) {
     const file = event.target.files?.[0] || null;
-    setPdfFile(null);
-    setPdfError("");
+    setAttachmentFile(null);
+    setAttachmentError("");
     if (!file) return;
-    if (!/\.pdf$/i.test(file.name) || file.size === 0 || file.size > 5 * 1024 * 1024) {
+    if (!/\.(pdf|jpe?g|png|webp|gif)$/i.test(file.name) || file.size === 0 || file.size > 5 * 1024 * 1024) {
       event.target.value = "";
-      setPdfError("Selecione um PDF válido de até 5 MB.");
+      setAttachmentError("Selecione um PDF, JPG, PNG, WebP ou GIF de até 5 MB.");
       return;
     }
-    setPdfFile(file);
-    setRemovePdf(false);
+    setAttachmentFile(file);
+    setRemoveAttachment(false);
   }
 
   async function handleSubmitRecipe(e) {
@@ -287,7 +289,7 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
       return;
     }
 
-    if (pdfError) return;
+    if (attachmentError) return;
 
     if (!selectedCategoryId) {
       setRecipeSaveError("Nenhuma categoria está disponível. Volte ao painel e tente novamente.");
@@ -307,7 +309,7 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
         kitStock: form.hasKit ? Number(form.kitStock) : 0,
         kitDescription: form.hasKit ? form.kitDescription : null,
         ingredientsList,
-        ...(pdfFile ? { pdf: await readPdf(pdfFile) } : removePdf ? { pdf: null } : {})
+        ...(attachmentFile ? { pdf: await readAttachment(attachmentFile) } : removeAttachment ? { pdf: null } : {})
       };
 
       if (editingRecipeId) {
@@ -321,10 +323,10 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
       }
 
       setEditingRecipeId(null);
-      setSavedPdf(null);
-      setPdfFile(null);
-      setRemovePdf(false);
-      setPdfError("");
+      setSavedAttachment(null);
+      setAttachmentFile(null);
+      setRemoveAttachment(false);
+      setAttachmentError("");
       // Reset form
       setForm({
         title: "",
@@ -1603,23 +1605,23 @@ export default function ChefDashboardPage({ onBackToStore, onRecipeCreated, onOp
                     </label>
 
                     <label className="form-field">
-                      <span>Material da receita em PDF (opcional)</span>
-                      <input type="file" accept=".pdf,application/pdf" onChange={handleRecipePdfChange} />
-                      <small>PDF de até 5 MB.</small>
+                      <span>Anexo da receita (opcional)</span>
+                      <input type="file" accept={recipeAttachmentExtensions} onChange={handleRecipeAttachmentChange} />
+                      <small>PDF, JPG, PNG, WebP ou GIF, até 5 MB.</small>
                     </label>
-                    {pdfError && <div role="alert" className="page-alert error">{pdfError}</div>}
-                    {!pdfFile && savedPdf && !removePdf && (
+                    {attachmentError && <div role="alert" className="page-alert error">{attachmentError}</div>}
+                    {!attachmentFile && savedAttachment && !removeAttachment && (
                       <div>
                         <button
                           type="button"
                           className="button button-outline button-small"
-                          onClick={() => api.downloadRecipePdf(editingRecipeId, savedPdf.name)
+                          onClick={() => api.downloadRecipeAttachment(editingRecipeId, savedAttachment.name)
                             .catch((error) => setRecipeSaveError(error.message))}
                         >
-                          Baixar {savedPdf.name}
+                          Baixar {savedAttachment.name}
                         </button>
-                        <button type="button" className="button button-outline button-small" onClick={() => setRemovePdf(true)}>
-                          Remover PDF
+                        <button type="button" className="button button-outline button-small" onClick={() => setRemoveAttachment(true)}>
+                          Remover anexo
                         </button>
                       </div>
                     )}

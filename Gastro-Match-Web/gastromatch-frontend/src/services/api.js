@@ -1,6 +1,6 @@
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
-async function request(path, options = {}) {
+async function request(path, { download = false, ...options } = {}) {
   const token = localStorage.getItem("gastromatch_token");
 
   const response = await fetch(`${API_URL}${path}`, {
@@ -12,7 +12,7 @@ async function request(path, options = {}) {
     }
   });
 
-  if (response.ok && response.headers.get("Content-Type")?.startsWith("application/pdf")) {
+  if (response.ok && download) {
     return response.blob();
   }
 
@@ -59,8 +59,8 @@ export const api = {
 
   recipe: (id) => request(`/recipes/${id}`),
 
-  downloadRecipePdf: async (id, filename) => {
-    const file = await request(`/recipes/${id}/pdf`);
+  downloadRecipeAttachment: async (id, filename) => {
+    const file = await request(`/recipes/${id}/pdf`, { download: true });
     const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
